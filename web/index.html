@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Breeze 语音工坊</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B120F'/%3E%3Cg stroke='%23F2A65A' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M7 16h2M12 11v10M17 7v18M22 12v8M26 15v2'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Breeze 语音工坊首页">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <g stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M4 16h2.5M10 10v12M16 5v22M22 11v10M28 14.5v3"/>
+          </g>
+        </svg>
+        <span class="brand-name">Breeze</span>
+        <span class="brand-sub">语音工坊</span>
+      </a>
+
+      <div class="topbar-actions">
+        <button class="status-chip" id="engineChip" type="button" title="查看引擎状态">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="engineChipText">正在连接</span>
+        </button>
+        <button class="icon-btn" id="settingsBtn" type="button" aria-label="设置与日志" title="设置与日志">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="15" cy="7" r="2.2" stroke="currentColor" stroke-width="1.7"/><circle cx="9" cy="17" r="2.2" stroke="currentColor" stroke-width="1.7"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="notice" id="engineNotice" hidden>
+      <span id="engineNoticeText"></span>
+      <button class="link-btn" id="engineNoticeAction" type="button">查看设置</button>
+    </div>
+
+    <main class="workspace">
+      <section class="composer" aria-label="创作">
+        <div class="intro">
+          <h1>你想让谁开口？</h1>
+          <p>写一句台词，描述声音。模型在你的机器上生成，音频不出本机。</p>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="text">台词</label>
+            <div class="field-tools">
+              <button class="link-btn" id="sampleBtn" type="button">来点示例</button>
+              <span class="counter" id="charCount">0 字</span>
+            </div>
+          </div>
+          <textarea id="text" class="script" rows="5" spellcheck="false"
+            placeholder="输入要朗读的文字。中文、英文都行。"></textarea>
+          <div class="event-bar">
+            <span class="event-label">插入声音事件</span>
+            <div class="chips" id="eventChips"></div>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <span class="label-text">声音</span>
+            <div class="segmented" id="modeTabs" role="tablist" aria-label="生成方式">
+              <button type="button" data-mode="design" class="active" role="tab" aria-selected="true">设计</button>
+              <button type="button" data-mode="clone" role="tab" aria-selected="false">克隆</button>
+              <button type="button" data-mode="direction" role="tab" aria-selected="false">导演</button>
+            </div>
+          </div>
+          <p class="mode-hint" id="modeHint">不用参考音频，用一句话描述你想要的声音。</p>
+          <textarea id="instruction" class="instruction" rows="3"
+            placeholder="例如：三十岁左右的女性，声音温暖略带沙哑，语速偏慢，像在深夜电台说话。"></textarea>
+          <div class="preset-row">
+            <div class="chips" id="presetChips"></div>
+            <button class="icon-btn small" id="shuffleBtn" type="button" aria-label="换一批描述" title="换一批描述">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l8 10h4M4 17h4l2.4-3M20 7h-4l-2.4 3M18 4l3 3-3 3M18 14l3 3-3 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="reference" id="referencePanel" hidden>
+          <div class="field-head">
+            <span class="label-text">参考音频</span>
+            <span class="hint" id="refHint">10 秒左右、干净、无背景音乐</span>
+          </div>
+
+          <div class="dropzone" id="dropzone" tabindex="0" role="button"
+            aria-label="上传参考音频，或点击选择文件">
+            <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 16V5m0 0 4 4m-4-4L8 9M5 15v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
+                stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+            </svg>
+            <div class="drop-copy">
+              <strong id="dropTitle">拖入音频，或点击选择</strong>
+              <span id="dropSub">支持 WAV / MP3 / M4A / FLAC，也可以直接说一段</span>
+            </div>
+            <button class="ghost small" id="recordBtn" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="1.7" fill="none"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/></svg>
+              录制
+            </button>
+          </div>
+          <input type="file" id="refFileInput" accept="audio/*" hidden>
+
+          <div class="ref-actions" id="refActions" hidden>
+            <audio id="refPreview" controls preload="metadata"></audio>
+            <button class="link-btn danger" id="clearRefBtn" type="button">移除</button>
+          </div>
+
+          <div class="field compact">
+            <label for="refText">逐字文稿</label>
+            <textarea id="refText" rows="2" spellcheck="false"
+              placeholder="把参考音频里说的话一字不差地写下来，模型靠它对齐音色。"></textarea>
+          </div>
+
+          <div class="voice-row">
+            <label for="voiceSelect" class="sr-only">音色库</label>
+            <select id="voiceSelect">
+              <option value="">从音色库选择…</option>
+            </select>
+            <button class="link-btn" id="saveVoiceBtn" type="button">保存当前参考为音色</button>
+          </div>
+        </div>
+
+        <div class="composer-foot">
+          <div class="estimate">
+            <span id="estimateText">约 0 秒</span>
+            <span class="estimate-sep" aria-hidden="true"></span>
+            <span id="langText">自动识别语言</span>
+          </div>
+          <div class="foot-actions">
+            <button class="ghost" id="stopBtn" type="button" hidden>停止生成</button>
+            <button class="primary" id="generateBtn" type="button">
+              <span>生成语音</span>
+              <kbd>Ctrl ↵</kbd>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="monitor" aria-label="监听与历史">
+        <section class="player">
+          <div class="player-head">
+            <span class="label-text">监听</span>
+            <span class="take-label" id="takeLabel">尚未生成</span>
+          </div>
+
+          <div class="wave-wrap">
+            <canvas id="wave" aria-label="音频波形"></canvas>
+            <div class="wave-hint" id="waveHint">生成后在这里试听</div>
+          </div>
+
+          <div class="transport">
+            <button class="play-btn" id="playBtn" type="button" aria-label="播放" disabled>
+              <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>
+              <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 5h3v14H8zM14 5h3v14h-3z" fill="currentColor"/></svg>
+            </button>
+            <div class="time-block">
+              <span class="timecode" id="timecode">00:00.0</span>
+              <span class="time-sub" id="timeSub">24 kHz · 单声道</span>
+            </div>
+            <div class="downloads">
+              <a class="ghost small disabled" id="downloadWav" href="#" download>WAV</a>
+              <a class="ghost small disabled" id="downloadMp3" href="#" download>MP3</a>
+            </div>
+          </div>
+
+          <p class="live-status" id="liveStatus" aria-live="polite">准备就绪</p>
+        </section>
+
+        <section class="panel">
+          <div class="panel-tabs" id="panelTabs" role="tablist">
+            <button type="button" class="active" data-pane="params" role="tab" aria-selected="true">参数</button>
+            <button type="button" data-pane="history" role="tab" aria-selected="false">历史</button>
+          </div>
+
+          <div class="pane" id="paramsPane">
+            <div class="param">
+              <div class="param-head">
+                <label for="cfg">提示词强度</label>
+                <output id="cfgValue" for="cfg">3.0</output>
+              </div>
+              <input type="range" id="cfg" min="1" max="6" step="0.1" value="3">
+              <p class="param-hint">越高越贴近描述；设计音色建议 3–4，克隆建议 1–2。</p>
+            </div>
+
+            <div class="param">
+              <div class="param-head">
+                <label for="seed">随机种子</label>
+                <button class="link-btn" id="seedRandomBtn" type="button">随机</button>
+              </div>
+              <input type="number" id="seed" value="42" min="0" step="1">
+              <p class="param-hint">同一段文字加同样的种子，结果基本一致。</p>
+            </div>
+
+            <label class="switch-row">
+              <span>生成时自动播放</span>
+              <input type="checkbox" id="autoplay" checked>
+              <span class="switch" aria-hidden="true"></span>
+            </label>
+
+            <details class="advanced" id="advanced">
+              <summary>更多采样参数</summary>
+              <div class="param">
+                <div class="param-head"><label for="temperature">温度</label><output id="temperatureValue" for="temperature">默认</output></div>
+                <input type="range" id="temperature" min="0" max="1.5" step="0.05" value="0">
+                <p class="param-hint">0 使用模型默认值。</p>
+              </div>
+              <div class="param">
+                <div class="param-head"><label for="topk">Top-k</label><output id="topkValue" for="topk">默认</output></div>
+                <input type="range" id="topk" min="0" max="100" step="1" value="0">
+              </div>
+              <div class="param">
+                <div class="param-head"><label for="splitChars">长文分段</label><output id="splitValue" for="splitChars">默认</output></div>
+                <input type="range" id="splitChars" min="-1" max="1200" step="50" value="-1">
+                <p class="param-hint">长文按句子切成约这么长的块，减少长段失真。</p>
+              </div>
+            </details>
+          </div>
+
+          <div class="pane" id="historyPane" hidden>
+            <div class="history-head">
+              <span class="hint">保存在本机 data/history</span>
+              <button class="link-btn" id="refreshHistoryBtn" type="button">刷新</button>
+            </div>
+            <div class="history-list" id="historyList">
+              <p class="empty">还没有生成记录。写好台词后点「生成语音」。</p>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="footnote">
+      <span>Breeze TTS 2 · 开放权重，研究与非商业用途</span>
+      <span>声音事件：中文用方括号，英文用圆括号</span>
+    </footer>
+  </div>
+
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+    <form method="dialog" class="dialog-inner">
+      <header class="dialog-head">
+        <div>
+          <h2 id="settingsTitle">设置与诊断</h2>
+          <p>推理服务跑在本机，页面只负责编排和播放。</p>
+        </div>
+        <button class="icon-btn" value="close" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+
+      <div class="dialog-body">
+        <dl class="meta-grid" id="metaGrid"></dl>
+
+        <div class="dialog-actions">
+          <button class="ghost" type="button" data-engine-action="start">启动引擎</button>
+          <button class="ghost" type="button" data-engine-action="stop">停止</button>
+          <button class="ghost" type="button" data-engine-action="restart">重启</button>
+          <button class="ghost" type="button" data-engine-action="unload">释放显存</button>
+          <button class="link-btn" type="button" id="refreshStatusBtn">刷新状态</button>
+        </div>
+
+        <div class="setup-note" id="setupNote" hidden>
+          <strong>模型还没准备好</strong>
+          <p id="setupNoteText"></p>
+        </div>
+
+        <div class="log-block">
+          <div class="log-head">
+            <span>引擎日志</span>
+            <span class="hint" id="logCount"></span>
+          </div>
+          <pre id="engineLogs">等待引擎输出…</pre>
+        </div>
+
+        <p class="license-note">
+          模型权重遵循 BreezeBlue 研究与非商业许可：自托管生成的内容不可用于商业用途。
+          需要商用请向 BreezeBlue 申请授权。使用参考音频前，请确认你拥有相应权利和同意。
+        </p>
+      </div>
+
+      <footer class="dialog-foot">
+        <button class="primary" value="close">知道了</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="voiceDialog" aria-labelledby="voiceDialogTitle">
+    <form method="dialog" class="dialog-inner narrow" id="voiceForm">
+      <header class="dialog-head">
+        <div>
+          <h2 id="voiceDialogTitle">保存到音色库</h2>
+          <p>下次直接选用，不用重新上传。</p>
+        </div>
+        <button class="icon-btn" value="cancel" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body">
+        <label class="stack-label" for="voiceName">音色名称</label>
+        <input type="text" id="voiceName" placeholder="例如：深夜电台女声" maxlength="40">
+        <label class="stack-label" for="voiceTranscript">逐字文稿</label>
+        <textarea id="voiceTranscript" rows="3"></textarea>
+        <p class="param-hint" id="voiceDialogHint">文稿必须和音频内容完全一致。</p>
+      </div>
+      <footer class="dialog-foot">
+        <button class="ghost" value="cancel">取消</button>
+        <button class="primary" id="confirmSaveVoice" value="default" type="submit">保存</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
