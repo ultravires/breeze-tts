@@ -6,7 +6,8 @@
 - 音色克隆 / 音色导演：上传参考音频 + 逐字文稿，再用提示词指挥语气
 - 流式生成与边生成边播放，中文、英文、中英混排都可以
 - 声音事件（`[笑]`、`[叹气]`、`(sigh)`）内联在台词里
-- 音色库、历史记录、WAV / MP3 导出、种子复现
+- 音色库、提示词库、历史记录、WAV / MP3 导出、种子复现
+- 提示词库：把常用的声音描述存起来，按设计 / 克隆 / 导演筛选，一键插入
 - 全部在本机运行，音频不上传
 
 模型权重遵循 **BreezeBlue 研究与非商业许可**，自托管生成的内容不可商用，详见[许可](#许可与合规)。
@@ -59,6 +60,7 @@ Linux / macOS 使用 `bash scripts/setup.sh`、`bash scripts/run.sh`。
 提示词小技巧：
 
 - 描述「谁在说、怎么说话」：年龄、性别、音色质感、语速、情绪、场景。
+- 满意的描述可以点「存为提示词」放进提示词库；在「提示词库」里可以搜索、筛选、编辑和删除，点「插入」即可写回描述框。
 - 参考音频建议 8–15 秒、单人、无背景音乐、无明显混响；文稿必须逐字一致。
 - 声音事件需要较高的提示词强度（2–4）才容易触发：中文用 `[笑] [叹气] [咳嗽] [清嗓子] [吸气] [低语] [哽咽]`，英文用 `(laugh) (sigh) (cough) (clears throat) (inhale) (whisper)`。
 
@@ -188,6 +190,7 @@ curl -X POST http://127.0.0.1:7861/api/speech/wav \
 | `GET /api/history` | 历史记录 |
 | `GET /api/history/{id}/wav|mp3` | 下载 |
 | `GET/POST/DELETE /api/voices` | 音色库 |
+| `GET/POST/PUT/DELETE /api/prompts` | 提示词库；`GET` 支持 `?mode=design|clone|direction&q=关键词` |
 
 ## 常见问题
 
@@ -239,7 +242,7 @@ breeze-tts/
 │   ├── engine.py         # 引擎生命周期与 HTTP 桥接
 │   ├── config.py         # .env 配置
 │   ├── audio.py          # WAV / ffmpeg 工具
-│   └── store.py          # 历史与音色库
+│   └── store.py          # 历史、音色库与提示词库
 ├── web/                  # 无构建步骤的前端
 │   ├── index.html
 │   ├── styles.css
@@ -250,7 +253,7 @@ breeze-tts/
 │   └── download.py       # 多线程断点续传下载器
 ├── runtime/              # breeze-server（安装时下载）
 ├── models/               # 模型权重（安装时下载）
-├── data/                 # 历史、音色库、日志（运行时生成）
+├── data/                 # 历史、音色库、提示词库、日志（运行时生成）
 └── vendor/               # 官方 PyTorch 实现（可选）
 ```
 

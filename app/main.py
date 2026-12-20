@@ -12,11 +12,12 @@ from typing import Any, AsyncIterator
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 from .audio import convert_audio, prepare_reference
 from .config import ROOT, settings
 from .engine import EngineError, EngineManager
-from .store import HistoryStore, VoiceStore, history_record, new_id
+from .store import HistoryStore, PromptStore, VoiceStore, history_record, new_id
 
 WEB_DIR = ROOT / "web"
 DATA_DIR = settings.data_dir
@@ -24,9 +25,22 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 history_store = HistoryStore(DATA_DIR, limit=settings.history_limit)
 voice_store = VoiceStore(DATA_DIR)
+prompt_store = PromptStore(DATA_DIR)
 engine = EngineManager(settings)
 
 MAX_TEXT_CHARS = 6000
+
+
+class PromptPayload(BaseModel):
+    name: str = ""
+    content: str
+    mode: str = "all"
+
+
+class PromptPatch(BaseModel):
+    name: str | None = None
+    content: str | None = None
+    mode: str | None = None
 
 
 @asynccontextmanager
@@ -57,6 +71,7 @@ def _engine_state() -> dict[str, Any]:
             "config": settings.public_config(),
             "history_count": len(history_store.list(limit=settings.history_limit)),
             "voices_count": len(voice_store.list()),
+            "prompts_count": len(prompt_store.list()),
         }
     )
     return payload
@@ -484,6 +499,46 @@ async def voice_audio(voice_id: str) -> Any:
 async def delete_voice(voice_id: str) -> dict[str, Any]:
     if not voice_store.delete(voice_id):
         raise HTTPException(status_code=404, detail="音色不存在")
+    return {"ok": True}
+
+
+@app.get("/api/prompts")
+async def list_prompts(mode: str = "", q: str = "") -> Any:
+    try:
+        items = prompt_store.list(mode=mode or None, query=q or None)
+    except ValueError as exc:
+        return _error(str(exc))
+    return {"items": items}
+
+
+@app.post("/api/prompts")
+async def create_prompt(payload: PromptPayload) -> Any:
+    try:
+        return prompt_store.add(name=payload.name, content=payload.content, mode=payload.mode)
+    except ValueError as exc:
+        return _error(str(exc))
+
+
+@app.put("/api/prompts/{prompt_id}")
+async def update_prompt(prompt_id: str, payload: PromptPatch) -> Any:
+    try:
+        record = prompt_store.update(
+            prompt_id,
+            name=payload.name,
+            content=payload.content,
+            mode=payload.mode,
+        )
+    except ValueError as exc:
+        return _error(str(exc))
+    if not record:
+        return _error("提示词不存在", 404)
+    return record
+
+
+@app.delete("/api/prompts/{prompt_id}")
+async def delete_prompt(prompt_id: str) -> Any:
+    if not prompt_store.delete(prompt_id):
+        return _error("提示词不存在", 404)
     return {"ok": True}
 
 

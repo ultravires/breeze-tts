@@ -74,9 +74,13 @@
             placeholder="例如：三十岁左右的女性，声音温暖略带沙哑，语速偏慢，像在深夜电台说话。"></textarea>
           <div class="preset-row">
             <div class="chips" id="presetChips"></div>
-            <button class="icon-btn small" id="shuffleBtn" type="button" aria-label="换一批描述" title="换一批描述">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l8 10h4M4 17h4l2.4-3M20 7h-4l-2.4 3M18 4l3 3-3 3M18 14l3 3-3 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-            </button>
+            <div class="preset-tools">
+              <button class="link-btn" id="savePromptBtn" type="button" title="把当前提示词存进提示词库">存为提示词</button>
+              <button class="link-btn" id="promptLibraryBtn" type="button" title="管理提示词库">提示词库</button>
+              <button class="icon-btn small" id="shuffleBtn" type="button" aria-label="换一批描述" title="换一批描述">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l8 10h4M4 17h4l2.4-3M20 7h-4l-2.4 3M18 4l3 3-3 3M18 14l3 3-3 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -293,7 +297,7 @@
           <h2 id="voiceDialogTitle">保存到音色库</h2>
           <p>下次直接选用，不用重新上传。</p>
         </div>
-        <button class="icon-btn" value="cancel" aria-label="关闭">
+        <button class="icon-btn" type="button" data-close-voice-dialog aria-label="关闭">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </button>
       </header>
@@ -305,8 +309,72 @@
         <p class="param-hint" id="voiceDialogHint">文稿必须和音频内容完全一致。</p>
       </div>
       <footer class="dialog-foot">
-        <button class="ghost" value="cancel">取消</button>
+        <button class="ghost" type="button" data-close-voice-dialog>取消</button>
         <button class="primary" id="confirmSaveVoice" value="default" type="submit">保存</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="promptLibraryDialog" aria-labelledby="promptLibraryTitle">
+    <div class="dialog-inner">
+      <header class="dialog-head">
+        <div>
+          <h2 id="promptLibraryTitle">提示词库</h2>
+          <p>把常用的声音描述存起来，随取随用。</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-prompt-library aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body">
+        <div class="prompt-toolbar">
+          <input type="search" id="promptSearch" placeholder="搜索名称或内容…" aria-label="搜索提示词">
+          <div class="segmented" id="promptModeFilter" role="tablist" aria-label="按适用模式筛选">
+            <button type="button" data-prompt-mode="all" class="active" role="tab" aria-selected="true">全部</button>
+            <button type="button" data-prompt-mode="design" role="tab" aria-selected="false">设计</button>
+            <button type="button" data-prompt-mode="clone" role="tab" aria-selected="false">克隆</button>
+            <button type="button" data-prompt-mode="direction" role="tab" aria-selected="false">导演</button>
+          </div>
+          <button class="primary small" id="newPromptBtn" type="button">新建</button>
+        </div>
+        <div class="prompt-list" id="promptList"></div>
+      </div>
+      <footer class="dialog-foot prompt-foot">
+        <span class="hint" id="promptCount">共 0 条</span>
+        <button class="ghost" type="button" data-close-prompt-library>关闭</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog id="promptDialog" aria-labelledby="promptDialogTitle">
+    <form method="dialog" class="dialog-inner narrow" id="promptForm">
+      <header class="dialog-head">
+        <div>
+          <h2 id="promptDialogTitle">新建提示词</h2>
+          <p>一句描述声音的话，也可以写成一段完整的指令。</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-prompt-dialog aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body">
+        <label class="stack-label" for="promptName">名称（可选）</label>
+        <input type="text" id="promptName" placeholder="例如：深夜电台女声" maxlength="40">
+        <label class="stack-label" for="promptContent">提示词内容</label>
+        <textarea id="promptContent" rows="5" maxlength="2000"
+          placeholder="例如：三十岁左右的女性，声音温暖略带沙哑，语速偏慢，像在深夜电台说话。"></textarea>
+        <p class="param-hint">会插入到「声音」的描述框里，用来设计、克隆或导演音色。</p>
+        <label class="stack-label" for="promptMode">适用模式</label>
+        <select id="promptMode">
+          <option value="all">通用（三种模式都显示）</option>
+          <option value="design">设计</option>
+          <option value="clone">克隆</option>
+          <option value="direction">导演</option>
+        </select>
+      </div>
+      <footer class="dialog-foot">
+        <button class="ghost" type="button" data-close-prompt-dialog>取消</button>
+        <button class="primary" id="confirmPrompt" value="default" type="submit">保存</button>
       </footer>
     </form>
   </dialog>

@@ -56,11 +56,22 @@ const MODE_HINTS = {
   direction: "先克隆音色，再用提示词指挥语气、情绪和节奏。",
 };
 
+const PROMPT_MODE_LABELS = {
+  all: "通用",
+  design: "设计",
+  clone: "克隆",
+  direction: "导演",
+};
+
 const state = {
   config: null,
   status: null,
   mode: "design",
   voices: [],
+  prompts: [],
+  promptFilter: "all",
+  promptQuery: "",
+  promptEditing: null,
   history: [],
   refFile: null,
   refUrl: null,
@@ -106,6 +117,10 @@ function cacheElements() {
     "settingsDialog", "metaGrid", "engineLogs", "logCount", "setupNote",
     "setupNoteText", "refreshStatusBtn", "voiceDialog", "voiceForm", "voiceName",
     "voiceTranscript", "voiceDialogHint", "confirmSaveVoice", "toastStack",
+    "savePromptBtn", "promptLibraryBtn", "promptLibraryDialog", "promptSearch",
+    "promptModeFilter", "newPromptBtn", "promptList", "promptCount", "promptDialog",
+    "promptForm", "promptDialogTitle", "promptName", "promptContent", "promptMode",
+    "confirmPrompt",
   ];
   for (const id of ids) els[id] = document.getElementById(id);
 }
@@ -359,20 +374,211 @@ function renderEventChips() {
   }
 }
 
+function promptsForMode(mode) {
+  return state.prompts.filter((prompt) => prompt.mode === "all" || prompt.mode === mode);
+}
+
+function presetCandidates() {
+  const saved = promptsForMode(state.mode).map((prompt) => ({
+    text: prompt.content,
+    label: prompt.name || prompt.content,
+    saved: true,
+  }));
+  const seen = new Set(saved.map((item) => item.text));
+  const builtin = (PRESETS[state.mode] || [])
+    .filter((text) => !seen.has(text))
+    .map((text) => ({ text, label: text, saved: false }));
+  return [...saved, ...builtin];
+}
+
 function renderPresets() {
-  const list = PRESETS[state.mode] || [];
+  const list = presetCandidates();
   const count = Math.min(6, list.length);
+  const offset = list.length ? state.presetOffset % list.length : 0;
   els.presetChips.replaceChildren();
   for (let index = 0; index < count; index += 1) {
-    const phrase = list[(state.presetOffset + index) % list.length];
+    const item = list[(offset + index) % list.length];
+    const label = item.label || item.text;
     const chip = document.createElement("button");
     chip.type = "button";
-    chip.className = "chip";
-    chip.textContent = phrase.length > 18 ? `${phrase.slice(0, 17)}…` : phrase;
-    chip.title = phrase;
-    chip.addEventListener("click", () => togglePhrase(phrase));
+    chip.className = item.saved ? "chip saved" : "chip";
+    chip.textContent = label.length > 18 ? `${label.slice(0, 17)}…` : label;
+    chip.title = item.saved ? `${item.label} · ${item.text}` : item.text;
+    chip.addEventListener("click", () => togglePhrase(item.text));
     els.presetChips.appendChild(chip);
   }
+}
+
+function promptMatchesFilter(prompt) {
+  if (
+    state.promptFilter !== "all" &&
+    prompt.mode !== "all" &&
+    prompt.mode !== state.promptFilter
+  ) {
+    return false;
+  }
+  const needle = state.promptQuery.trim().toLowerCase();
+  if (!needle) return true;
+  return `${prompt.name || ""}\n${prompt.content || ""}`.toLowerCase().includes(needle);
+}
+
+function renderPromptList() {
+  if (!els.promptList) return;
+  const items = state.prompts.filter(promptMatchesFilter);
+  els.promptList.replaceChildren();
+  els.promptCount.textContent = `共 ${items.length} 条`;
+
+  if (!items.length) {
+    const empty = document.createElement("div");
+    empty.className = "prompt-empty";
+    const text = document.createElement("p");
+    text.className = "empty";
+    text.textContent = state.prompts.length
+      ? "没有匹配的提示词，换个关键词或筛选条件试试。"
+      : "还没有保存的提示词。把常用的描述存进来，下次一点就能用。";
+    const create = document.createElement("button");
+    create.type = "button";
+    create.className = "ghost small";
+    create.textContent = "新建提示词";
+    create.addEventListener("click", () => openPromptEditor(null));
+    empty.append(text, create);
+    els.promptList.appendChild(empty);
+    return;
+  }
+
+  for (const prompt of items) {
+    const article = document.createElement("article");
+    article.className = "prompt-item";
+
+    const head = document.createElement("div");
+    head.className = "prompt-item-head";
+    const title = document.createElement("div");
+    title.className = "prompt-item-title";
+    const name = document.createElement("strong");
+    name.textContent = prompt.name || "未命名提示词";
+    const tag = document.createElement("span");
+    tag.className = `prompt-tag mode-${prompt.mode || "all"}`;
+    tag.textContent = PROMPT_MODE_LABELS[prompt.mode] || "通用";
+    title.append(name, tag);
+
+    const actions = document.createElement("div");
+    actions.className = "prompt-item-actions";
+
+    const insert = document.createElement("button");
+    insert.type = "button";
+    insert.className = "link-btn";
+    insert.textContent = "插入";
+    insert.addEventListener("click", () => applyPrompt(prompt.content));
+
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "link-btn";
+    edit.textContent = "编辑";
+    edit.addEventListener("click", () => openPromptEditor(prompt));
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "link-btn danger";
+    remove.textContent = "删除";
+    remove.addEventListener("click", async () => {
+      if (!window.confirm(`删除提示词「${prompt.name || "未命名提示词"}」？`)) return;
+      try {
+        await fetchJSON(`/api/prompts/${prompt.id}`, { method: "DELETE" });
+        await refreshPrompts();
+        toast("提示词已删除");
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    });
+
+    actions.append(insert, edit, remove);
+    head.append(title, actions);
+
+    const content = document.createElement("p");
+    content.className = "prompt-item-text";
+    content.textContent = prompt.content;
+
+    article.append(head, content);
+    if (prompt.updated_at) {
+      const meta = document.createElement("span");
+      meta.className = "prompt-item-meta";
+      meta.textContent = `${formatClock(prompt.updated_at)} 更新`;
+      article.appendChild(meta);
+    }
+    els.promptList.appendChild(article);
+  }
+}
+
+function setPromptFilter(mode) {
+  state.promptFilter = mode;
+  $$("#promptModeFilter button").forEach((button) => {
+    const active = button.dataset.promptMode === mode;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  renderPromptList();
+}
+
+function openPromptLibrary() {
+  setPromptFilter(state.mode);
+  renderPromptList();
+  if (!els.promptLibraryDialog.open) els.promptLibraryDialog.showModal();
+  refreshPrompts();
+}
+
+function openPromptEditor(prompt) {
+  state.promptEditing = prompt ? prompt.id : null;
+  els.promptDialogTitle.textContent = prompt ? "编辑提示词" : "新建提示词";
+  els.promptName.value = prompt ? prompt.name || "" : "";
+  els.promptContent.value = prompt ? prompt.content || "" : els.instruction.value.trim();
+  els.promptMode.value = prompt ? prompt.mode || "all" : state.mode;
+  els.confirmPrompt.disabled = false;
+  if (!els.promptDialog.open) els.promptDialog.showModal();
+  setTimeout(() => {
+    if (!els.promptContent.value) els.promptContent.focus();
+    else els.promptName.focus();
+  }, 30);
+}
+
+async function savePrompt() {
+  const content = els.promptContent.value.trim();
+  if (!content) {
+    toast("先写一句提示词", "error");
+    els.promptContent.focus();
+    return;
+  }
+  const payload = {
+    name: els.promptName.value.trim(),
+    content,
+    mode: els.promptMode.value,
+  };
+  const editing = state.promptEditing;
+  els.confirmPrompt.disabled = true;
+  try {
+    await fetchJSON(editing ? `/api/prompts/${editing}` : "/api/prompts", {
+      method: editing ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    await refreshPrompts();
+    els.promptDialog.close();
+    toast(editing ? "提示词已更新" : "已存入提示词库", "success");
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    els.confirmPrompt.disabled = false;
+  }
+}
+
+async function refreshPrompts() {
+  try {
+    const data = await fetchJSON("/api/prompts");
+    state.prompts = data.items || [];
+  } catch {
+    return;
+  }
+  renderPresets();
+  if (els.promptLibraryDialog.open) renderPromptList();
 }
 
 function togglePhrase(phrase) {
@@ -386,6 +592,16 @@ function togglePhrase(phrase) {
   }
   els.instruction.focus();
   state.cfgTouched = true;
+}
+
+function applyPrompt(content) {
+  if (els.instruction.value.includes(content)) {
+    toast("这段提示词已经在描述里了");
+  } else {
+    togglePhrase(content);
+    toast("已写入提示词");
+  }
+  els.promptLibraryDialog.close();
 }
 
 function insertAtCursor(field, text, trailing = "") {
@@ -1212,9 +1428,38 @@ function bindEvents() {
   });
 
   els.shuffleBtn.addEventListener("click", () => {
-    const list = PRESETS[state.mode] || [];
+    const list = presetCandidates();
     state.presetOffset = (state.presetOffset + 3) % Math.max(1, list.length);
     renderPresets();
+  });
+
+  els.savePromptBtn.addEventListener("click", () => {
+    if (!els.instruction.value.trim()) {
+      toast("先写一句声音描述", "error");
+      els.instruction.focus();
+      return;
+    }
+    openPromptEditor(null);
+  });
+  els.promptLibraryBtn.addEventListener("click", openPromptLibrary);
+  els.newPromptBtn.addEventListener("click", () => openPromptEditor(null));
+  $$("[data-close-prompt-library]").forEach((button) => {
+    button.addEventListener("click", () => els.promptLibraryDialog.close());
+  });
+  $$("[data-close-prompt-dialog]").forEach((button) => {
+    button.addEventListener("click", () => els.promptDialog.close());
+  });
+  els.promptModeFilter.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-prompt-mode]");
+    if (button) setPromptFilter(button.dataset.promptMode);
+  });
+  els.promptSearch.addEventListener("input", () => {
+    state.promptQuery = els.promptSearch.value;
+    renderPromptList();
+  });
+  els.promptForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    savePrompt();
   });
 
   els.cfg.addEventListener("input", () => {
@@ -1325,6 +1570,10 @@ function bindEvents() {
     }
   });
 
+  $$("[data-close-voice-dialog]").forEach((button) => {
+    button.addEventListener("click", () => els.voiceDialog.close());
+  });
+
   els.saveVoiceBtn.addEventListener("click", () => {
     if (!state.refFile) {
       toast("先上传或录制一段参考音频", "error");
@@ -1410,7 +1659,7 @@ async function init() {
   if (!els.liveStatus.textContent) els.liveStatus.textContent = "准备就绪";
 
   await loadConfig();
-  await Promise.all([refreshStatus(), refreshHistory(), refreshVoices()]);
+  await Promise.all([refreshStatus(), refreshHistory(), refreshVoices(), refreshPrompts()]);
 
   setInterval(() => {
     if (!document.hidden) refreshStatus();

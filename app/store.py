@@ -1,4 +1,4 @@
-"""On-disk history and voice library."""
+"""On-disk history, voice library and prompt library."""
 
 from __future__ import annotations
 
@@ -12,6 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from .audio import pcm_duration
+
+PROMPT_MODES = ("design", "clone", "direction", "all")
+MAX_PROMPT_CHARS = 2000
+MAX_PROMPT_NAME = 40
 
 
 def new_id() -> str:
@@ -179,6 +183,142 @@ class VoiceStore:
             item.unlink(missing_ok=True)
         directory.rmdir()
         return True
+
+
+def _prompt_mode(value: str | None) -> str:
+    mode = (value or "all").strip().lower()
+    if mode not in PROMPT_MODES:
+        raise ValueError("未知的适用模式")
+    return mode
+
+
+def _prompt_text(value: str | None) -> str:
+    content = (value or "").strip()
+    if not content:
+        raise ValueError("提示词内容不能为空")
+    if len(content) > MAX_PROMPT_CHARS:
+        raise ValueError(f"提示词太长（上限 {MAX_PROMPT_CHARS} 字）")
+    return content
+
+
+def _prompt_name(value: str | None, content: str) -> str:
+    name = " ".join((value or "").split())[:MAX_PROMPT_NAME]
+    if name:
+        return name
+    return " ".join(content.split())[:24]
+
+
+class PromptStore:
+    """Saved instruction prompts, kept in a single JSON index."""
+
+    def __init__(self, data_dir: Path):
+        self.index_path = data_dir / "prompts.json"
+        self._lock = threading.RLock()
+        if not self.index_path.exists():
+            _atomic_write(self.index_path, {"items": []})
+
+    def _read(self) -> list[dict[str, Any]]:
+        try:
+            payload = json.loads(self.index_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        items = payload.get("items") if isinstance(payload, dict) else None
+        if not isinstance(items, list):
+            return []
+        return [item for item in items if isinstance(item, dict)]
+
+    def _write(self, items: list[dict[str, Any]]) -> None:
+        _atomic_write(self.index_path, {"items": items})
+
+    def _sorted(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return sorted(
+            items,
+            key=lambda item: item.get("updated_at") or item.get("created_at") or "",
+            reverse=True,
+        )
+
+    def list(self, mode: str | None = None, query: str | None = None) -> list[dict[str, Any]]:
+        if mode and mode != "all":
+            mode = _prompt_mode(mode)
+        else:
+            mode = None
+        needle = (query or "").strip().lower()
+        with self._lock:
+            items = self._read()
+        result = []
+        for item in items:
+            if mode and item.get("mode") not in {mode, "all"}:
+                continue
+            if needle:
+                haystack = f"{item.get('name', '')}\n{item.get('content', '')}".lower()
+                if needle not in haystack:
+                    continue
+            result.append(item)
+        return self._sorted(result)
+
+    def get(self, prompt_id: str) -> dict[str, Any] | None:
+        if not _safe_id(prompt_id):
+            return None
+        with self._lock:
+            for item in self._read():
+                if item.get("id") == prompt_id:
+                    return item
+        return None
+
+    def add(self, *, name: str = "", content: str, mode: str = "all") -> dict[str, Any]:
+        content = _prompt_text(content)
+        mode = _prompt_mode(mode)
+        now = _now()
+        record = {
+            "id": new_id(),
+            "name": _prompt_name(name, content),
+            "content": content,
+            "mode": mode,
+            "created_at": now,
+            "updated_at": now,
+        }
+        with self._lock:
+            items = self._read()
+            items.insert(0, record)
+            self._write(items)
+        return record
+
+    def update(
+        self,
+        prompt_id: str,
+        *,
+        name: str | None = None,
+        content: str | None = None,
+        mode: str | None = None,
+    ) -> dict[str, Any] | None:
+        if not _safe_id(prompt_id):
+            return None
+        with self._lock:
+            items = self._read()
+            for item in items:
+                if item.get("id") != prompt_id:
+                    continue
+                if content is not None:
+                    item["content"] = _prompt_text(content)
+                if mode is not None:
+                    item["mode"] = _prompt_mode(mode)
+                if name is not None:
+                    item["name"] = _prompt_name(name, item.get("content", ""))
+                item["updated_at"] = _now()
+                self._write(items)
+                return item
+        return None
+
+    def delete(self, prompt_id: str) -> bool:
+        if not _safe_id(prompt_id):
+            return False
+        with self._lock:
+            items = self._read()
+            kept = [item for item in items if item.get("id") != prompt_id]
+            if len(kept) == len(items):
+                return False
+            self._write(kept)
+            return True
 
 
 def history_record(
