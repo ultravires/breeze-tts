@@ -35,6 +35,19 @@ def pcm_duration(pcm: bytes, sample_rate: int = 24000, channels: int = 1) -> flo
     return len(pcm) / 2 / channels / sample_rate
 
 
+def wav_info(data: bytes) -> tuple[int, float]:
+    """Return (sample_rate, duration_seconds) for WAV bytes, or (0, 0.0)."""
+    try:
+        with wave.open(io.BytesIO(data), "rb") as handle:
+            sample_rate = handle.getframerate()
+            frames = handle.getnframes()
+    except (wave.Error, EOFError, ValueError):
+        return 0, 0.0
+    if sample_rate <= 0:
+        return 0, 0.0
+    return sample_rate, frames / sample_rate
+
+
 def convert_audio(
     source: Path,
     destination: Path,

@@ -7,7 +7,9 @@
 - 流式生成与边生成边播放，中文、英文、中英混排都可以
 - 声音事件（`[笑]`、`[叹气]`、`(sigh)`）内联在台词里
 - 音色库、提示词库、历史记录、WAV / MP3 导出、种子复现
-- 提示词库：把常用的声音描述存起来，按设计 / 克隆 / 导演筛选，一键插入
+- 音色库：试听参考音频，重命名、修改文稿和描述，批量删除
+- 提示词库：把常用的声音描述存起来，按设计 / 克隆 / 导演筛选，一键插入，支持批量删除
+- 历史记录：多选删除，或把选中的音频打包导出为 ZIP
 - 全部在本机运行，音频不上传
 
 模型权重遵循 **BreezeBlue 研究与非商业许可**，自托管生成的内容不可商用，详见[许可](#许可与合规)。
@@ -61,6 +63,7 @@ Linux / macOS 使用 `bash scripts/setup.sh`、`bash scripts/run.sh`。
 
 - 描述「谁在说、怎么说话」：年龄、性别、音色质感、语速、情绪、场景。
 - 满意的描述可以点「存为提示词」放进提示词库；在「提示词库」里可以搜索、筛选、编辑和删除，点「插入」即可写回描述框。
+- 保存过的音色可以在「音色库」里试听、改名、修改文稿和描述；勾选多条可以批量删除。
 - 参考音频建议 8–15 秒、单人、无背景音乐、无明显混响；文稿必须逐字一致。
 - 声音事件需要较高的提示词强度（2–4）才容易触发：中文用 `[笑] [叹气] [咳嗽] [清嗓子] [吸气] [低语] [哽咽]`，英文用 `(laugh) (sigh) (cough) (clears throat) (inhale) (whisper)`。
 
@@ -189,8 +192,14 @@ curl -X POST http://127.0.0.1:7861/api/speech/wav \
 | `POST /api/engine/start|stop|restart` | 管理推理进程 |
 | `GET /api/history` | 历史记录 |
 | `GET /api/history/{id}/wav|mp3` | 下载 |
+| `DELETE /api/history/{id}` | 删除一条历史 |
+| `POST /api/history/batch/delete` | 批量删除历史，body `{"ids": [...]}` |
+| `POST /api/history/batch/wav` | 把选中的历史音频打包成 ZIP |
 | `GET/POST/DELETE /api/voices` | 音色库 |
+| `PATCH /api/voices/{id}` | 修改音色名称、文稿或描述 |
+| `POST /api/voices/batch/delete` | 批量删除音色，body `{"ids": [...]}` |
 | `GET/POST/PUT/DELETE /api/prompts` | 提示词库；`GET` 支持 `?mode=design|clone|direction&q=关键词` |
+| `POST /api/prompts/batch/delete` | 批量删除提示词，body `{"ids": [...]}` |
 
 ## 常见问题
 

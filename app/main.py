@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import time
 import uuid
+import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator
@@ -12,7 +14,7 @@ from typing import Any, AsyncIterator
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .audio import convert_audio, prepare_reference
 from .config import ROOT, settings
@@ -43,6 +45,16 @@ class PromptPatch(BaseModel):
     mode: str | None = None
 
 
+class VoicePatch(BaseModel):
+    name: str | None = None
+    transcript: str | None = None
+    instruction: str | None = None
+
+
+class BatchIds(BaseModel):
+    ids: list[str] = Field(default_factory=list)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if settings.auto_start:
@@ -62,6 +74,20 @@ app = FastAPI(title="Breeze TTS Studio", version="1.0.0", lifespan=lifespan)
 # --------------------------------------------------------------------- helpers
 def _error(message: str, status: int = 400) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
+
+
+def _clean_ids(ids: list[str]) -> list[str]:
+    """Deduplicate ids, preserving order, and cap a single batch."""
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for item in ids[:500]:
+        if not isinstance(item, str):
+            continue
+        value = item.strip()
+        if value and value not in seen:
+            seen.add(value)
+            cleaned.append(value)
+    return cleaned
 
 
 def _engine_state() -> dict[str, Any]:
@@ -460,6 +486,40 @@ async def delete_history(record_id: str) -> dict[str, Any]:
     return {"ok": True}
 
 
+@app.post("/api/history/batch/delete")
+async def delete_history_batch(payload: BatchIds) -> dict[str, Any]:
+    ids = _clean_ids(payload.ids)
+    removed = history_store.delete_many(ids)
+    for record_id in ids:
+        (DATA_DIR / "cache" / f"{record_id}.mp3").unlink(missing_ok=True)
+    return {"ok": True, "deleted": removed, "requested": len(ids)}
+
+
+@app.post("/api/history/batch/wav")
+async def history_batch_wav(payload: BatchIds) -> Any:
+    ids = _clean_ids(payload.ids)
+    files: list[tuple[str, Path]] = []
+    for record_id in ids:
+        path = history_store.audio_path(record_id)
+        if path:
+            files.append((record_id, path))
+    if not files:
+        return _error("所选记录没有可导出的音频", 404)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for record_id, path in files:
+            archive.write(path, arcname=f"breeze-{record_id}.wav")
+    filename = f"breeze-history-{int(time.time())}.zip"
+    return Response(
+        content=buffer.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @app.get("/api/voices")
 async def list_voices() -> dict[str, Any]:
     return {"items": voice_store.list()}
@@ -495,11 +555,34 @@ async def voice_audio(voice_id: str) -> Any:
     return FileResponse(path, media_type="audio/wav")
 
 
+@app.patch("/api/voices/{voice_id}")
+async def update_voice(voice_id: str, payload: VoicePatch) -> Any:
+    try:
+        record = voice_store.update(
+            voice_id,
+            name=payload.name,
+            transcript=payload.transcript,
+            instruction=payload.instruction,
+        )
+    except ValueError as exc:
+        return _error(str(exc))
+    if not record:
+        return _error("音色不存在", 404)
+    return record
+
+
 @app.delete("/api/voices/{voice_id}")
 async def delete_voice(voice_id: str) -> dict[str, Any]:
     if not voice_store.delete(voice_id):
         raise HTTPException(status_code=404, detail="音色不存在")
     return {"ok": True}
+
+
+@app.post("/api/voices/batch/delete")
+async def delete_voices_batch(payload: BatchIds) -> dict[str, Any]:
+    ids = _clean_ids(payload.ids)
+    removed = voice_store.delete_many(ids)
+    return {"ok": True, "deleted": removed, "requested": len(ids)}
 
 
 @app.get("/api/prompts")
@@ -540,6 +623,13 @@ async def delete_prompt(prompt_id: str) -> Any:
     if not prompt_store.delete(prompt_id):
         return _error("提示词不存在", 404)
     return {"ok": True}
+
+
+@app.post("/api/prompts/batch/delete")
+async def delete_prompts_batch(payload: BatchIds) -> dict[str, Any]:
+    ids = _clean_ids(payload.ids)
+    removed = prompt_store.delete_many(ids)
+    return {"ok": True, "deleted": removed, "requested": len(ids)}
 
 
 @app.get("/")

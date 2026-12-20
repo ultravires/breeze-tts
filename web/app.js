@@ -50,6 +50,11 @@ const EVENTS = {
 const MIC_ICON =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="1.7" fill="none"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/></svg>';
 
+const PREVIEW_PLAY_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5v11l9-5.5z" fill="currentColor"/></svg>';
+const PREVIEW_PAUSE_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5h3v13H8zM14 5.5h3v13h-3z" fill="currentColor"/></svg>';
+
 const MODE_HINTS = {
   design: "不用参考音频，用一句话描述你想要的声音。",
   clone: "上传一段干净人声和它的逐字文稿，复刻音色。",
@@ -68,11 +73,17 @@ const state = {
   status: null,
   mode: "design",
   voices: [],
+  voiceFilter: "",
+  voiceEditing: null,
+  voiceSelected: new Set(),
+  voicePreview: null,
   prompts: [],
   promptFilter: "all",
   promptQuery: "",
   promptEditing: null,
+  promptSelected: new Set(),
   history: [],
+  historySelected: new Set(),
   refFile: null,
   refUrl: null,
   voiceId: "",
@@ -108,19 +119,24 @@ function cacheElements() {
     "eventChips", "modeTabs", "modeHint", "instruction", "presetChips", "shuffleBtn",
     "referencePanel", "refHint", "dropzone", "dropTitle", "dropSub", "recordBtn",
     "refFileInput", "refActions", "refPreview", "clearRefBtn", "refText",
-    "voiceSelect", "saveVoiceBtn", "estimateText", "langText", "stopBtn",
-    "generateBtn", "takeLabel", "wave", "waveHint", "playBtn", "timecode",
-    "timeSub", "downloadWav", "downloadMp3", "liveStatus", "panelTabs",
+    "voiceSelect", "voiceLibraryBtn", "saveVoiceBtn", "estimateText", "langText",
+    "stopBtn", "generateBtn", "takeLabel", "wave", "waveHint", "playBtn",
+    "timecode", "timeSub", "downloadWav", "downloadMp3", "liveStatus", "panelTabs",
     "paramsPane", "historyPane", "cfg", "cfgValue", "seed", "seedRandomBtn",
     "autoplay", "advanced", "temperature", "temperatureValue", "topk",
     "topkValue", "splitChars", "splitValue", "historyList", "refreshHistoryBtn",
-    "settingsDialog", "metaGrid", "engineLogs", "logCount", "setupNote",
-    "setupNoteText", "refreshStatusBtn", "voiceDialog", "voiceForm", "voiceName",
-    "voiceTranscript", "voiceDialogHint", "confirmSaveVoice", "toastStack",
-    "savePromptBtn", "promptLibraryBtn", "promptLibraryDialog", "promptSearch",
-    "promptModeFilter", "newPromptBtn", "promptList", "promptCount", "promptDialog",
-    "promptForm", "promptDialogTitle", "promptName", "promptContent", "promptMode",
-    "confirmPrompt",
+    "historySelectAll", "historySelectedCount", "exportHistoryBtn",
+    "deleteHistoryBtn", "settingsDialog", "metaGrid", "engineLogs", "logCount",
+    "setupNote", "setupNoteText", "refreshStatusBtn", "voiceDialog", "voiceForm",
+    "voiceName", "voiceTranscript", "voiceDialogHint", "confirmSaveVoice",
+    "voiceLibraryDialog", "voiceSearch", "voiceCount", "voiceSelectAll",
+    "voiceSelectedCount", "deleteVoicesBtn", "voiceList", "voiceEditDialog",
+    "voiceEditForm", "voiceEditTitle", "voiceEditName", "voiceEditTranscript",
+    "voiceEditInstruction", "confirmVoiceEdit", "toastStack", "savePromptBtn",
+    "promptLibraryBtn", "promptLibraryDialog", "promptSearch", "promptModeFilter",
+    "newPromptBtn", "promptList", "promptCount", "promptSelectAll",
+    "promptSelectedCount", "deletePromptsBtn", "promptDialog", "promptForm",
+    "promptDialogTitle", "promptName", "promptContent", "promptMode", "confirmPrompt",
   ];
   for (const id of ids) els[id] = document.getElementById(id);
 }
@@ -422,11 +438,24 @@ function promptMatchesFilter(prompt) {
   return `${prompt.name || ""}\n${prompt.content || ""}`.toLowerCase().includes(needle);
 }
 
+function updatePromptSelectionUI(items = state.prompts.filter(promptMatchesFilter)) {
+  if (!els.promptSelectAll) return;
+  const visibleIds = items.map((prompt) => prompt.id);
+  const selectedVisible = visibleIds.filter((id) => state.promptSelected.has(id)).length;
+  const all = visibleIds.length > 0 && selectedVisible === visibleIds.length;
+  els.promptSelectAll.checked = all;
+  els.promptSelectAll.indeterminate = selectedVisible > 0 && !all;
+  const total = state.promptSelected.size;
+  els.promptSelectedCount.textContent = total ? `已选 ${total} 条` : "已选 0 条";
+  els.deletePromptsBtn.disabled = total === 0;
+}
+
 function renderPromptList() {
   if (!els.promptList) return;
   const items = state.prompts.filter(promptMatchesFilter);
   els.promptList.replaceChildren();
   els.promptCount.textContent = `共 ${items.length} 条`;
+  updatePromptSelectionUI(items);
 
   if (!items.length) {
     const empty = document.createElement("div");
@@ -449,9 +478,23 @@ function renderPromptList() {
   for (const prompt of items) {
     const article = document.createElement("article");
     article.className = "prompt-item";
+    article.classList.toggle("is-selected", state.promptSelected.has(prompt.id));
 
     const head = document.createElement("div");
     head.className = "prompt-item-head";
+
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.className = "select-box";
+    check.checked = state.promptSelected.has(prompt.id);
+    check.setAttribute("aria-label", `选择提示词：${prompt.name || "未命名提示词"}`);
+    check.addEventListener("change", () => {
+      if (check.checked) state.promptSelected.add(prompt.id);
+      else state.promptSelected.delete(prompt.id);
+      article.classList.toggle("is-selected", check.checked);
+      updatePromptSelectionUI();
+    });
+
     const title = document.createElement("div");
     title.className = "prompt-item-title";
     const name = document.createElement("strong");
@@ -484,6 +527,7 @@ function renderPromptList() {
       if (!window.confirm(`删除提示词「${prompt.name || "未命名提示词"}」？`)) return;
       try {
         await fetchJSON(`/api/prompts/${prompt.id}`, { method: "DELETE" });
+        state.promptSelected.delete(prompt.id);
         await refreshPrompts();
         toast("提示词已删除");
       } catch (error) {
@@ -492,7 +536,7 @@ function renderPromptList() {
     });
 
     actions.append(insert, edit, remove);
-    head.append(title, actions);
+    head.append(check, title, actions);
 
     const content = document.createElement("p");
     content.className = "prompt-item-text";
@@ -506,6 +550,25 @@ function renderPromptList() {
       article.appendChild(meta);
     }
     els.promptList.appendChild(article);
+  }
+}
+
+async function deleteSelectedPrompts() {
+  const ids = Array.from(state.promptSelected);
+  if (!ids.length) return;
+  if (!window.confirm(`删除选中的 ${ids.length} 条提示词？此操作无法撤销。`)) return;
+  try {
+    const result = await fetchJSON("/api/prompts/batch/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+    state.promptSelected.clear();
+    await refreshPrompts();
+    renderPromptList();
+    toast(`已删除 ${result.deleted || ids.length} 条提示词`, "success");
+  } catch (error) {
+    toast(error.message, "error");
   }
 }
 
@@ -577,6 +640,10 @@ async function refreshPrompts() {
   } catch {
     return;
   }
+  const ids = new Set(state.prompts.map((prompt) => prompt.id));
+  state.promptSelected = new Set(
+    Array.from(state.promptSelected).filter((id) => ids.has(id))
+  );
   renderPresets();
   if (els.promptLibraryDialog.open) renderPromptList();
 }
@@ -672,13 +739,15 @@ function clearReference() {
 }
 
 function selectVoice(voiceId) {
-  state.voiceId = voiceId;
   const voice = state.voices.find((item) => item.id === voiceId);
   if (!voice) {
     state.voiceId = "";
     return;
   }
   clearReference();
+  // clearReference resets the selection, so apply the chosen voice after it.
+  state.voiceId = voice.id;
+  els.voiceSelect.value = voice.id;
   els.refText.value = voice.transcript || "";
   els.refHint.textContent = `使用音色库：${voice.name}`;
   if (voice.instruction) {
@@ -687,7 +756,7 @@ function selectVoice(voiceId) {
 }
 
 function renderVoices() {
-  const current = els.voiceSelect.value;
+  const current = state.voiceId || els.voiceSelect.value;
   els.voiceSelect.replaceChildren();
   const placeholder = document.createElement("option");
   placeholder.value = "";
@@ -701,6 +770,9 @@ function renderVoices() {
   }
   if (current && state.voices.some((voice) => voice.id === current)) {
     els.voiceSelect.value = current;
+  } else if (current) {
+    state.voiceId = "";
+    els.voiceSelect.value = "";
   }
 }
 
@@ -708,9 +780,307 @@ async function refreshVoices() {
   try {
     const data = await fetchJSON("/api/voices");
     state.voices = data.items || [];
-    renderVoices();
   } catch {
     /* voice library is optional */
+  }
+  const ids = new Set(state.voices.map((voice) => voice.id));
+  state.voiceSelected = new Set(
+    Array.from(state.voiceSelected).filter((id) => ids.has(id))
+  );
+  renderVoices();
+  if (els.voiceLibraryDialog.open) renderVoiceList();
+}
+
+/* ------------------------------------------------------------- voice library */
+function voiceMatchesFilter(voice) {
+  const needle = state.voiceFilter.trim().toLowerCase();
+  if (!needle) return true;
+  return `${voice.name || ""}\n${voice.transcript || ""}\n${voice.instruction || ""}`
+    .toLowerCase()
+    .includes(needle);
+}
+
+function voiceDuration(voice) {
+  const value = Number(voice.duration);
+  return Number.isFinite(value) && value > 0 ? `${value.toFixed(1)}s` : "";
+}
+
+function updateVoiceSelectionUI(items = state.voices.filter(voiceMatchesFilter)) {
+  if (!els.voiceSelectAll) return;
+  const visibleIds = items.map((voice) => voice.id);
+  const selectedVisible = visibleIds.filter((id) => state.voiceSelected.has(id)).length;
+  const all = visibleIds.length > 0 && selectedVisible === visibleIds.length;
+  els.voiceSelectAll.checked = all;
+  els.voiceSelectAll.indeterminate = selectedVisible > 0 && !all;
+  const total = state.voiceSelected.size;
+  els.voiceSelectedCount.textContent = total ? `已选 ${total} 个` : "已选 0 个";
+  els.deleteVoicesBtn.disabled = total === 0;
+}
+
+function updateVoicePreviewButtons() {
+  if (!els.voiceList) return;
+  const preview = state.voicePreview;
+  const playingId = preview && preview.el && !preview.el.paused && !preview.el.ended
+    ? preview.id
+    : "";
+  $$("#voiceList [data-voice-preview]").forEach((button) => {
+    const active = button.dataset.voicePreview === playingId;
+    button.classList.toggle("playing", active);
+    button.innerHTML = active ? PREVIEW_PAUSE_ICON : PREVIEW_PLAY_ICON;
+    button.setAttribute("aria-label", active ? "暂停试听" : "试听音色");
+  });
+}
+
+function stopVoicePreview() {
+  if (!state.voicePreview) return;
+  const audio = state.voicePreview.el;
+  state.voicePreview = null;
+  if (audio) {
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+  }
+  updateVoicePreviewButtons();
+}
+
+function toggleVoicePreview(voiceId) {
+  const current = state.voicePreview;
+  if (current && current.id === voiceId) {
+    if (current.el.paused) {
+      current.el.play().catch((error) => toast(error.message, "error"));
+    } else {
+      current.el.pause();
+    }
+    updateVoicePreviewButtons();
+    return;
+  }
+  stopVoicePreview();
+  const audio = new Audio(`/api/voices/${voiceId}/audio`);
+  audio.preload = "auto";
+  audio.addEventListener("play", updateVoicePreviewButtons);
+  audio.addEventListener("pause", updateVoicePreviewButtons);
+  audio.addEventListener("ended", updateVoicePreviewButtons);
+  audio.addEventListener("error", () => {
+    toast("试听失败，音色音频可能已丢失", "error");
+    if (state.voicePreview?.id === voiceId) {
+      state.voicePreview = null;
+      updateVoicePreviewButtons();
+    }
+  });
+  state.voicePreview = { id: voiceId, el: audio };
+  audio.play().catch((error) => {
+    toast(error.message, "error");
+    if (state.voicePreview?.id === voiceId) {
+      state.voicePreview = null;
+      updateVoicePreviewButtons();
+    }
+  });
+  updateVoicePreviewButtons();
+}
+
+function useVoice(voice) {
+  if (state.mode === "design") setMode("clone");
+  selectVoice(voice.id);
+  if (els.voiceLibraryDialog.open) els.voiceLibraryDialog.close();
+  toast(`已选用「${voice.name}」`, "success");
+}
+
+function openVoiceLibrary() {
+  state.voiceFilter = "";
+  els.voiceSearch.value = "";
+  renderVoiceList();
+  if (!els.voiceLibraryDialog.open) els.voiceLibraryDialog.showModal();
+  refreshVoices();
+}
+
+function renderVoiceList() {
+  if (!els.voiceList) return;
+  const items = state.voices.filter(voiceMatchesFilter);
+  els.voiceList.replaceChildren();
+  els.voiceCount.textContent = `共 ${items.length} 条`;
+  updateVoiceSelectionUI(items);
+
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = state.voices.length
+      ? "没有匹配的音色，换个关键词试试。"
+      : "音色库还是空的。在克隆或导演模式下上传参考音频，点「保存当前参考为音色」。";
+    els.voiceList.appendChild(empty);
+    return;
+  }
+
+  for (const voice of items) {
+    const article = document.createElement("article");
+    article.className = "voice-item";
+    article.classList.toggle("is-selected", state.voiceSelected.has(voice.id));
+
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.className = "select-box";
+    check.checked = state.voiceSelected.has(voice.id);
+    check.setAttribute("aria-label", `选择音色：${voice.name}`);
+    check.addEventListener("change", () => {
+      if (check.checked) state.voiceSelected.add(voice.id);
+      else state.voiceSelected.delete(voice.id);
+      article.classList.toggle("is-selected", check.checked);
+      updateVoiceSelectionUI();
+    });
+
+    const preview = document.createElement("button");
+    preview.type = "button";
+    preview.className = "preview-btn";
+    preview.dataset.voicePreview = voice.id;
+    preview.innerHTML = PREVIEW_PLAY_ICON;
+    preview.setAttribute("aria-label", "试听音色");
+    preview.addEventListener("click", () => toggleVoicePreview(voice.id));
+
+    const main = document.createElement("div");
+    main.className = "voice-item-main";
+
+    const head = document.createElement("div");
+    head.className = "voice-item-head";
+    const title = document.createElement("div");
+    title.className = "voice-item-title";
+    const name = document.createElement("strong");
+    name.textContent = voice.name || "未命名音色";
+    title.append(name);
+    const duration = voiceDuration(voice);
+    if (duration) {
+      const tag = document.createElement("span");
+      tag.className = "prompt-tag";
+      tag.textContent = duration;
+      title.appendChild(tag);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "voice-item-actions";
+
+    const use = document.createElement("button");
+    use.type = "button";
+    use.className = "link-btn";
+    use.textContent = "使用";
+    use.addEventListener("click", () => useVoice(voice));
+
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "link-btn";
+    edit.textContent = "编辑";
+    edit.addEventListener("click", () => openVoiceEditor(voice));
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "link-btn danger";
+    remove.textContent = "删除";
+    remove.addEventListener("click", async () => {
+      if (!window.confirm(`删除音色「${voice.name || "未命名音色"}」？参考音频会一起删除。`)) return;
+      try {
+        await fetchJSON(`/api/voices/${voice.id}`, { method: "DELETE" });
+        state.voiceSelected.delete(voice.id);
+        if (state.voicePreview?.id === voice.id) stopVoicePreview();
+        if (state.voiceId === voice.id) releaseSelectedVoice();
+        await refreshVoices();
+        toast("音色已删除");
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    });
+
+    actions.append(use, edit, remove);
+    head.append(title, actions);
+
+    const transcript = document.createElement("p");
+    transcript.className = "voice-item-text";
+    transcript.textContent = voice.transcript || "（未填写逐字文稿）";
+
+    main.append(head, transcript);
+    if (voice.instruction) {
+      const note = document.createElement("p");
+      note.className = "voice-item-note";
+      note.textContent = `描述：${voice.instruction}`;
+      main.appendChild(note);
+    }
+    const meta = document.createElement("span");
+    meta.className = "voice-item-meta";
+    meta.textContent = voice.created_at ? `${formatClock(voice.created_at)} 保存` : "";
+    main.appendChild(meta);
+
+    article.append(check, preview, main);
+    els.voiceList.appendChild(article);
+  }
+}
+
+async function deleteSelectedVoices() {
+  const ids = Array.from(state.voiceSelected);
+  if (!ids.length) return;
+  if (!window.confirm(`删除选中的 ${ids.length} 个音色？参考音频会一起删除，无法恢复。`)) return;
+  try {
+    const result = await fetchJSON("/api/voices/batch/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+    if (ids.includes(state.voiceId)) releaseSelectedVoice();
+    stopVoicePreview();
+    state.voiceSelected.clear();
+    await refreshVoices();
+    toast(`已删除 ${result.deleted || ids.length} 个音色`, "success");
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+function releaseSelectedVoice() {
+  state.voiceId = "";
+  if (els.voiceSelect) els.voiceSelect.value = "";
+  els.refHint.textContent = "10 秒左右、干净、无背景音乐";
+}
+
+function openVoiceEditor(voice) {
+  state.voiceEditing = voice.id;
+  els.voiceEditTitle.textContent = "编辑音色";
+  els.voiceEditName.value = voice.name || "";
+  els.voiceEditTranscript.value = voice.transcript || "";
+  els.voiceEditInstruction.value = voice.instruction || "";
+  els.confirmVoiceEdit.disabled = false;
+  if (!els.voiceEditDialog.open) els.voiceEditDialog.showModal();
+  setTimeout(() => els.voiceEditName.focus(), 30);
+}
+
+async function saveVoiceEdit() {
+  const id = state.voiceEditing;
+  if (!id) return;
+  const transcript = els.voiceEditTranscript.value.trim();
+  if (!transcript) {
+    toast("逐字文稿不能为空", "error");
+    els.voiceEditTranscript.focus();
+    return;
+  }
+  els.confirmVoiceEdit.disabled = true;
+  try {
+    await fetchJSON(`/api/voices/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: els.voiceEditName.value.trim(),
+        transcript,
+        instruction: els.voiceEditInstruction.value.trim(),
+      }),
+    });
+    await refreshVoices();
+    if (state.voiceId === id) {
+      const voice = state.voices.find((item) => item.id === id);
+      if (voice) {
+        els.refText.value = voice.transcript || "";
+        els.refHint.textContent = `使用音色库：${voice.name}`;
+      }
+    }
+    els.voiceEditDialog.close();
+    toast("音色已更新", "success");
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    els.confirmVoiceEdit.disabled = false;
   }
 }
 
@@ -1073,15 +1443,34 @@ async function refreshHistory() {
   try {
     const data = await fetchJSON("/api/history?limit=60");
     state.history = data.items || [];
-    renderHistory();
   } catch (error) {
     toast(error.message, "error");
+    return;
   }
+  const ids = new Set(state.history.map((item) => item.id));
+  state.historySelected = new Set(
+    Array.from(state.historySelected).filter((id) => ids.has(id))
+  );
+  renderHistory();
+}
+
+function updateHistorySelectionUI() {
+  if (!els.historySelectAll) return;
+  const ids = state.history.map((item) => item.id);
+  const selected = ids.filter((id) => state.historySelected.has(id)).length;
+  const all = ids.length > 0 && selected === ids.length;
+  els.historySelectAll.checked = all;
+  els.historySelectAll.indeterminate = selected > 0 && !all;
+  els.historySelectedCount.textContent = selected ? `已选 ${selected} 条` : "";
+  els.historySelectedCount.hidden = selected === 0;
+  els.deleteHistoryBtn.disabled = selected === 0;
+  els.exportHistoryBtn.disabled = selected === 0;
 }
 
 function renderHistory() {
   const list = els.historyList;
   list.replaceChildren();
+  updateHistorySelectionUI();
   if (!state.history.length) {
     const empty = document.createElement("p");
     empty.className = "empty";
@@ -1092,6 +1481,22 @@ function renderHistory() {
   for (const item of state.history) {
     const article = document.createElement("article");
     article.className = "history-item";
+    article.classList.toggle("is-selected", state.historySelected.has(item.id));
+
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.className = "select-box";
+    check.checked = state.historySelected.has(item.id);
+    check.setAttribute("aria-label", "选择这条记录");
+    check.addEventListener("change", () => {
+      if (check.checked) state.historySelected.add(item.id);
+      else state.historySelected.delete(item.id);
+      article.classList.toggle("is-selected", check.checked);
+      updateHistorySelectionUI();
+    });
+
+    const main = document.createElement("div");
+    main.className = "history-main";
 
     const text = document.createElement("p");
     text.className = "history-text";
@@ -1101,7 +1506,7 @@ function renderHistory() {
     const meta = document.createElement("div");
     meta.className = "history-meta";
     const info = document.createElement("span");
-    const parts = [`${item.duration.toFixed(1)}s`, formatClock(item.created_at)];
+    const parts = [`${Number(item.duration || 0).toFixed(1)}s`, formatClock(item.created_at)];
     if (item.voice_name) parts.push(item.voice_name);
     if (item.aborted) parts.push("中断");
     info.textContent = parts.join(" · ");
@@ -1129,6 +1534,7 @@ function renderHistory() {
       if (!window.confirm("删除这条录音？")) return;
       try {
         await fetchJSON(`/api/history/${item.id}`, { method: "DELETE" });
+        state.historySelected.delete(item.id);
         await refreshHistory();
         toast("已删除");
       } catch (error) {
@@ -1138,8 +1544,58 @@ function renderHistory() {
 
     actions.append(play, download, remove);
     meta.append(info, actions);
-    article.append(text, meta);
+    main.append(text, meta);
+    article.append(check, main);
     list.appendChild(article);
+  }
+}
+
+async function deleteSelectedHistory() {
+  const ids = Array.from(state.historySelected);
+  if (!ids.length) return;
+  if (!window.confirm(`删除选中的 ${ids.length} 条记录？音频文件会一起删除，无法恢复。`)) return;
+  try {
+    const result = await fetchJSON("/api/history/batch/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+    state.historySelected.clear();
+    await refreshHistory();
+    toast(`已删除 ${result.deleted || ids.length} 条记录`, "success");
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function exportSelectedHistory() {
+  const ids = Array.from(state.historySelected);
+  if (!ids.length) return;
+  els.exportHistoryBtn.disabled = true;
+  try {
+    const response = await fetch("/api/history/batch/wav", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error || payload.detail || `导出失败（${response.status}）`);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "breeze-history.zip";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast(`已导出 ${ids.length} 条音频`, "success");
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    updateHistorySelectionUI();
   }
 }
 
@@ -1457,6 +1913,15 @@ function bindEvents() {
     state.promptQuery = els.promptSearch.value;
     renderPromptList();
   });
+  els.promptSelectAll.addEventListener("change", () => {
+    const items = state.prompts.filter(promptMatchesFilter);
+    for (const prompt of items) {
+      if (els.promptSelectAll.checked) state.promptSelected.add(prompt.id);
+      else state.promptSelected.delete(prompt.id);
+    }
+    renderPromptList();
+  });
+  els.deletePromptsBtn.addEventListener("click", deleteSelectedPrompts);
   els.promptForm.addEventListener("submit", (event) => {
     event.preventDefault();
     savePrompt();
@@ -1520,6 +1985,15 @@ function bindEvents() {
   });
 
   els.refreshHistoryBtn.addEventListener("click", refreshHistory);
+  els.historySelectAll.addEventListener("change", () => {
+    for (const item of state.history) {
+      if (els.historySelectAll.checked) state.historySelected.add(item.id);
+      else state.historySelected.delete(item.id);
+    }
+    renderHistory();
+  });
+  els.deleteHistoryBtn.addEventListener("click", deleteSelectedHistory);
+  els.exportHistoryBtn.addEventListener("click", exportSelectedHistory);
 
   els.dropzone.addEventListener("click", (event) => {
     if (event.target.closest("#recordBtn")) return;
@@ -1568,6 +2042,32 @@ function bindEvents() {
       state.voiceId = "";
       els.refHint.textContent = "10 秒左右、干净、无背景音乐";
     }
+  });
+
+  els.voiceLibraryBtn.addEventListener("click", openVoiceLibrary);
+  $$("[data-close-voice-library]").forEach((button) => {
+    button.addEventListener("click", () => els.voiceLibraryDialog.close());
+  });
+  els.voiceLibraryDialog.addEventListener("close", stopVoicePreview);
+  els.voiceSearch.addEventListener("input", () => {
+    state.voiceFilter = els.voiceSearch.value;
+    renderVoiceList();
+  });
+  els.voiceSelectAll.addEventListener("change", () => {
+    const items = state.voices.filter(voiceMatchesFilter);
+    for (const voice of items) {
+      if (els.voiceSelectAll.checked) state.voiceSelected.add(voice.id);
+      else state.voiceSelected.delete(voice.id);
+    }
+    renderVoiceList();
+  });
+  els.deleteVoicesBtn.addEventListener("click", deleteSelectedVoices);
+  $$("[data-close-voice-edit]").forEach((button) => {
+    button.addEventListener("click", () => els.voiceEditDialog.close());
+  });
+  els.voiceEditForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveVoiceEdit();
   });
 
   $$("[data-close-voice-dialog]").forEach((button) => {

@@ -123,6 +123,7 @@
             <select id="voiceSelect">
               <option value="">从音色库选择…</option>
             </select>
+            <button class="link-btn" id="voiceLibraryBtn" type="button" title="试听和管理音色库">音色库</button>
             <button class="link-btn" id="saveVoiceBtn" type="button">保存当前参考为音色</button>
           </div>
         </div>
@@ -226,7 +227,13 @@
           <div class="pane" id="historyPane" hidden>
             <div class="history-head">
               <span class="hint">保存在本机 data/history</span>
-              <button class="link-btn" id="refreshHistoryBtn" type="button">刷新</button>
+              <div class="history-tools">
+                <label class="select-toggle"><input type="checkbox" id="historySelectAll">全选</label>
+                <span class="hint selection-count" id="historySelectedCount" hidden></span>
+                <button class="link-btn" id="exportHistoryBtn" type="button" disabled>导出所选</button>
+                <button class="link-btn danger" id="deleteHistoryBtn" type="button" disabled>删除所选</button>
+                <button class="link-btn" id="refreshHistoryBtn" type="button">刷新</button>
+              </div>
             </div>
             <div class="history-list" id="historyList">
               <p class="empty">还没有生成记录。写好台词后点「生成语音」。</p>
@@ -315,6 +322,64 @@
     </form>
   </dialog>
 
+  <dialog id="voiceLibraryDialog" aria-labelledby="voiceLibraryTitle">
+    <div class="dialog-inner">
+      <header class="dialog-head">
+        <div>
+          <h2 id="voiceLibraryTitle">音色库</h2>
+          <p>试听参考音频，管理保存过的音色。</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-voice-library aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body">
+        <div class="prompt-toolbar">
+          <input type="search" id="voiceSearch" placeholder="搜索音色名称或文稿…" aria-label="搜索音色">
+          <span class="hint" id="voiceCount">共 0 条</span>
+        </div>
+        <div class="bulk-bar">
+          <label class="select-toggle"><input type="checkbox" id="voiceSelectAll">全选</label>
+          <span class="hint" id="voiceSelectedCount">已选 0 条</span>
+          <button class="link-btn danger bulk-delete" id="deleteVoicesBtn" type="button" disabled>删除所选</button>
+        </div>
+        <div class="voice-list" id="voiceList"></div>
+      </div>
+      <footer class="dialog-foot">
+        <span class="hint">试听播放的是保存时的参考音频</span>
+        <button class="ghost" type="button" data-close-voice-library>关闭</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog id="voiceEditDialog" aria-labelledby="voiceEditTitle">
+    <form method="dialog" class="dialog-inner narrow" id="voiceEditForm">
+      <header class="dialog-head">
+        <div>
+          <h2 id="voiceEditTitle">编辑音色</h2>
+          <p>修改名称、文稿或默认的声音描述。</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-voice-edit aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body">
+        <label class="stack-label" for="voiceEditName">音色名称</label>
+        <input type="text" id="voiceEditName" maxlength="40" placeholder="例如：深夜电台女声">
+        <label class="stack-label" for="voiceEditTranscript">逐字文稿</label>
+        <textarea id="voiceEditTranscript" rows="3" spellcheck="false"></textarea>
+        <label class="stack-label" for="voiceEditInstruction">声音描述（可选）</label>
+        <textarea id="voiceEditInstruction" rows="2"
+          placeholder="选用这个音色时自动填入描述框。"></textarea>
+        <p class="param-hint">文稿必须和参考音频内容完全一致。</p>
+      </div>
+      <footer class="dialog-foot">
+        <button class="ghost" type="button" data-close-voice-edit>取消</button>
+        <button class="primary" id="confirmVoiceEdit" value="default" type="submit">保存</button>
+      </footer>
+    </form>
+  </dialog>
+
   <dialog id="promptLibraryDialog" aria-labelledby="promptLibraryTitle">
     <div class="dialog-inner">
       <header class="dialog-head">
@@ -336,6 +401,11 @@
             <button type="button" data-prompt-mode="direction" role="tab" aria-selected="false">导演</button>
           </div>
           <button class="primary small" id="newPromptBtn" type="button">新建</button>
+        </div>
+        <div class="bulk-bar">
+          <label class="select-toggle"><input type="checkbox" id="promptSelectAll">全选</label>
+          <span class="hint" id="promptSelectedCount">已选 0 条</span>
+          <button class="link-btn danger bulk-delete" id="deletePromptsBtn" type="button" disabled>删除所选</button>
         </div>
         <div class="prompt-list" id="promptList"></div>
       </div>
